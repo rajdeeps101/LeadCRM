@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <!-- Prerelease pinned: no stable PdfPig version was available when the dependency was chosen. -->
+    <PackageReference Include="PdfPig" Version="0.1.17-alpha-202611100027-21de1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../LeadCrm.Core/LeadCrm.Core.csproj" />
+    <ProjectReference Include="../LeadCrm.Prompts/LeadCrm.Prompts.csproj" />
+    <ProjectReference Include="../LeadCrm.Tools/LeadCrm.Tools.csproj" />
+  </ItemGroup>
+
+</Project>

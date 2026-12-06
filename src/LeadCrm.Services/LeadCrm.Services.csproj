@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../LeadCrm.Core/LeadCrm.Core.csproj" />
+    <ProjectReference Include="../LeadCrm.Data/LeadCrm.Data.csproj" />
+    <ProjectReference Include="../LeadCrm.Agents/LeadCrm.Agents.csproj" />
+  </ItemGroup>
+
+</Project>

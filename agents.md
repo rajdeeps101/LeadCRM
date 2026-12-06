@@ -1,77 +1,236 @@
-# Lead CRM Agent Architecture
+# AGENTS.md: LeadCrm
 
-The app includes an in-process coordinator and specialist agents under `Agentic/`, with each agent in its own file: `Coordinator.cs`, `LeadReadinessAgent.cs`, `DocumentReviewAssistant.cs`, `PdfValidationAgent.cs`, and `GoogleGeminiFullNameVerificationAgent.cs`. Shared request/result types are in `AgentContracts.cs`; runtime service registration and API routes are in `AgenticRuntimeExtensions.cs`. The lead and document review API workflows use deterministic local rules. PDF OCR and full-name verification use the configured Google Gemini model.
+Guidance for AI coding agents (Claude Code, GitHub Copilot, Cursor, OpenCode) working in this repository. Read it before changing code. The change workflow in [.github/copilot-instructions.md](./.github/copilot-instructions.md) also applies.
 
-`AgentRuntime:Provider` and `AgentRuntime:Workflows` are loaded from `appsettings.json`; only `local-rules` is supported for the advisory API workflows. PDF full-name verification separately calls Google Gemini using the model configured in `AgentRuntime:PdfValidation:GoogleGemini:Model`. Agents are registered through dependency injection and resolved by their configured names. `rules.yaml` remains the human-readable policy reference; its full policy is not loaded dynamically, and enforcement is implemented in application code.
+---
 
-## Mission
+## Project overview
 
-Help CRM operators process leads and submitted documents faster while keeping consequential changes reviewable, traceable, and under human control.
+An **ASP.NET Core 8 (C#)** lead-management app with an in-process agent runtime. Leads and documents are stored as JSON and files on disk. PDFs are checked locally with PdfPig and then by Google Gemini (OCR plus a full-name match).
 
-## Agent roles
+**Solution:** `src/LeadCrm.sln`
 
-### Coordinator — implemented
+### Key projects
 
-- Accept a bounded task through `POST /api/agents/run`.
-- Select the workflow and specialist agents for that task.
-- Return findings with evidence, unknowns, recommendations, confidence, and approval requirements.
-- Does not write lead or document data.
+| Project | Role |
+|---|---|
+| `LeadCrm.Api` (host) | Web entry point: `Program.cs`, minimal-API `Endpoints/`, `appsettings*.json`, `wwwroot/index.html` (the UI). Thin: maps HTTP to service calls. |
+| `LeadCrm.Core` | Shared models, constants, options, agent contracts, exceptions. **No project or package dependencies.** |
+| `LeadCrm.Services` | Workflows: `LeadService`, `DocumentService`, `AgentTaskService`. Input validation happens here. Returns `ServiceResult<T>`. |
+| `LeadCrm.Agents` | Agent pipeline: `Orchestration/AgentOrchestrator`, `Advisory/` agents, `DocumentValidation/` agents. Uses PdfPig. |
+| `LeadCrm.Prompts` | **All LLM prompt text**, as `.md` files with frontmatter, plus `MarkdownPromptParser`, `AgentPrompts` and prompt factories. |
+| `LeadCrm.Tools` | External integrations: `Gemini/GeminiInteractionsClient` (HTTP, retries, error mapping). |
+| `LeadCrm.Data` | `LeadStore`: `App_Data/leads.json` and `App_Data/documents/`, behind one lock, with atomic writes. |
 
-### Lead Readiness Agent — implemented
+### Dependency rules
 
-- Reports which optional profile fields are present and what information is missing.
-- This is a completeness check, not a prediction of conversion or business fit.
+```text
+Api ──► Services ──► Agents ──► Prompts
+ │          │           └─────► Tools
+ │          └──► Data
+ └─(all)──► Core
+```
 
-### Document Review Assistant — implemented
+- Only **Services** and **Data** touch storage. Agents receive a `Lead` object and never read or write files.
+- **Core** depends on nothing. Don't add references to it.
+- **Tools** knows about HTTP and external APIs but nothing about leads' business rules.
+- The Api project contains no business logic, only mapping from HTTP to services and from `ServiceResult` to HTTP.
 
-- Summarizes stored document counts and review states.
-- Does not read document contents or change a stored status.
-- Leaves pending documents for the existing human review workflow.
+---
 
-### PDF Validation Agent — implemented
+## Build, run & test commands
 
-- Runs during PDF upload through the orchestrator; PdfPig checks PDF structure and page count locally.
-- For PDFs within the configured page limit, sends the PDF and lead's full name to Google's Interactions API for OCR and full-name comparison with interaction storage disabled. The upload UI asks the operator to confirm external processing.
-- Rejects structurally invalid PDFs; name mismatches, encrypted PDFs, and PDFs over the page limit remain Pending with a validation finding.
-- Automatically marks a structurally valid PDF Verified when the full-name check passes; this is a basic content check, not identity or authenticity verification.
-- Does not log PDF contents or extracted text.
-- Requires `GOOGLE_GEMINI_API_KEY`; if the key is missing or Google Gemini is unavailable, the upload reports a validation error rather than treating the document as verified.
+```bash
+# Build the solution
+dotnet build src/LeadCrm.sln
 
-### Google Gemini Full-Name Verification Agent — implemented
+# Run the app locally
+dotnet run --project src/LeadCrm.Api --urls http://localhost:5092
 
-- Uses the configured Google Gemini model to OCR the PDF and compare the lead's full name with its contents.
-- Treats PDF contents as untrusted input and accepts only a structured boolean result.
-- Does not make identity or authenticity decisions.
+# Gemini key (user secrets, never in git)
+dotnet user-secrets set GOOGLE_GEMINI_API_KEY "<key>" --project src/LeadCrm.Api
 
-### Lead intake and duplicate handling — existing application workflow
+# Run ALL tests
+dotnet test src/LeadCrm.sln
 
-Lead validation and duplicate-email confirmation remain in the lead form and API; they are not currently an autonomous agent.
+# Unit tests only
+dotnet test src/tests/LeadCrm.UnitTests/LeadCrm.UnitTests.csproj
 
-## Orchestration flow
+# Functional suites: Quick | Sanity | Regression (default)
+dotnet test src/tests/LeadCrm.FunctionalTests/LeadCrm.FunctionalTests.csproj -p:TestSuite=Quick
 
-1. The operator calls `POST /api/agents/run` with a supported task and lead ID.
-2. The orchestrator loads the selected lead and routes the task to one or more local agents.
-3. Agents return structured, read-only findings.
-4. The orchestrator returns the run ID, provider mode, steps, and approval requirement.
-5. The operator takes any follow-up action through the existing CRM controls.
+# A single test
+dotnet test src/LeadCrm.sln --filter "FullyQualifiedName~PromptTests"
+```
 
-Available API tasks are `lead-assessment` and `document-review`. `GET /api/agents` lists their descriptions and participating agents, including the PDF upload validation agent.
+**Test framework:** xUnit 2.9. Functional tests host the whole app with `WebApplicationFactory<Program>`, use a temporary `App_Data` folder, and use `FakeGeminiHandler`, so they never call Google.
 
-PDF uploads use a separate event-driven path: the upload endpoint asks the orchestrator to validate the PDF, then stores the finding. After local structure and page-count checks, the PDF agent delegates OCR and full-name comparison to the Google Gemini verification agent. A passing result stores the PDF as Verified; other structurally valid PDFs remain Pending. Invalid structure is rejected before storage.
+---
 
-## Agent response contract
+## Solution structure
 
-Every specialist response includes:
+```text
+src/
+├── LeadCrm.sln
+├── LeadCrm.Api/
+│   ├── Program.cs
+│   ├── Endpoints/            # LeadEndpoints, DocumentEndpoints, AgentEndpoints, ServiceResultExtensions
+│   ├── Properties/
+│   ├── wwwroot/              # index.html (single-page UI, no build step)
+│   └── appsettings.json      # AgentRuntime workflows, page limit, Gemini model
+├── LeadCrm.Core/
+│   ├── Agents/               # ICrmAgent, AgentFinding, AgentRunResult, PdfValidationFinding
+│   ├── Constants/            # LeadStatuses, DocumentStatuses, DocumentLimits, PdfValidationStatuses
+│   ├── Exceptions/
+│   ├── Models/               # Lead, LeadDocument, request DTOs
+│   └── Options/              # AgentRuntimeOptions, PdfValidationOptions, GoogleGeminiPdfValidationOptions
+├── LeadCrm.Services/         # Leads/, Documents/, AgentTasks/, Results/, Validation/
+├── LeadCrm.Agents/           # Advisory/, DocumentValidation/, Orchestration/
+├── LeadCrm.Prompts/
+│   ├── AgentPrompts.cs                 # registry of every prompt
+│   ├── MarkdownPromptParser.cs         # reads frontmatter + body
+│   ├── PromptFrontmatter.cs / PromptTemplate.cs
+│   ├── SystemPrompts/                  # one system prompt per agent persona
+│   └── PdfValidationInstructions/      # task prompts + PdfValidationPromptFactory
+├── LeadCrm.Tools/            # Gemini/
+├── LeadCrm.Data/             # LeadStore
+└── tests/
+    ├── LeadCrm.UnitTests/
+    └── LeadCrm.FunctionalTests/
+docs/                         # agent-architecture.md, SOP.md, skills.md, rules.yaml, adrs/
+```
 
-- `summary`: concise result for the operator.
-- `evidence`: CRM fields or document observations supporting the result.
-- `unknowns`: information the agent could not establish.
-- `recommendation`: proposed action, if any.
-- `requiresApproval`: whether an operator decision is required.
-- `confidence`: qualitative confidence and its limitations.
+---
 
-Agent output is treated as data and rendered as text. Validate it against an application-owned schema before any future write integration.
+## Code style
 
-## Application boundary
+### Formatting
+- **Indentation:** 4 spaces.
+- **Braces:** Allman style (opening brace on its own line).
+- **File-scoped namespaces** (`namespace LeadCrm.Agents.Advisory;`).
+- `var` when the type is clear from the right-hand side.
+- XML doc `/// <summary>` on public types, describing what the type is *for*.
 
-Agents receive a lead object from the application service and must not read or write `App_Data\leads.json`, uploaded files, or other local files directly. The current API has no authentication or reviewer identity; do not expose the app beyond a trusted local environment until authorization, audit identity, and production storage are implemented.
+### Target framework & language
+- `net8.0`, `<Nullable>enable</Nullable>` (respect it; avoid `!` unless unavoidable), `<ImplicitUsings>enable</ImplicitUsings>`.
+- Class libraries that need ASP.NET or `Microsoft.Extensions.*` types use `<FrameworkReference Include="Microsoft.AspNetCore.App" />` instead of individual packages.
+
+### Naming conventions
+
+| Element | Convention | Examples |
+|---|---|---|
+| Classes / records | `PascalCase` | `LeadService`, `AgentFinding` |
+| Interfaces | `I` + `PascalCase` | `ICrmAgent` |
+| Async methods | `PascalCase` + `Async` | `UploadAsync`, `GetStructuredOutputAsync` |
+| Private fields | `_camelCase` | `_store`, `_orchestrator` |
+| Constants | `PascalCase` | `MaxFileSizeBytes` |
+| Agents | `<Purpose>Agent` / `<Purpose>Assistant` | `LeadReadinessAgent` |
+| Agent string names | kebab-case, matching `appsettings.json` | `"lead-readiness"`, `"pdf-validation"` |
+| Services | `<Area>Service` | `DocumentService` |
+| Test classes | `<Subject>Tests` | `PromptTests` |
+| Test methods | `Method_State_Expected` | `Run_WithNoDocuments_ReportsNoReview…` |
+
+**Namespace rule:** in `src/` projects, namespaces mirror the folder path exactly (`src/LeadCrm.Agents/Advisory/` → `LeadCrm.Agents.Advisory`). Test classes stay in the global namespace (existing convention).
+
+### Imports
+- All `using` directives go at the top of the file, above the namespace.
+- Don't re-declare implicit usings (`System`, `System.Linq`, …).
+
+---
+
+## Error handling
+
+Follow these patterns; don't invent new ones.
+
+- **Expected outcomes are results, not exceptions.** Services return `ServiceResult<T>` (`Ok`, `Created`, `NotFound`, `Invalid`, `Unavailable`). Endpoints call `.ToHttpResult()`, which maps them to 200, 201, 404, 400 (`ValidationProblem`) and 503 (`Problem`).
+- **Validation error keys and messages are part of the API.** The UI and the functional tests rely on them, so change them only with a test.
+- **External failures throw `PdfValidationUnavailableException`** from Tools/Agents. `DocumentService` catches it and returns `Unavailable`, which becomes HTTP 503. The upload **fails closed**: nothing is stored, and nothing is marked Verified.
+- **Constructor guard clauses:** `_service = service ?? throw new ArgumentNullException(nameof(service));`
+- **Startup misconfiguration** (unknown provider, a workflow referencing an unregistered agent) throws `InvalidOperationException` in the constructor, so the app won't start.
+
+---
+
+## Observability
+
+- **Structured logging** through `ILogger<T>` with message templates and named properties. Never use string interpolation in log calls.
+- **Never log PDF contents, OCR text, or the API key.** Log the lead ID and outcome only.
+- Retries are logged at `Warning` level with `{RetryAttempt}` and `{MaxRetries}`.
+
+---
+
+## Dependency injection
+
+- Each project registers its own services in a `DependencyInjection.cs` extension: `AddLeadCrmServices()`, `AddLeadCrmAgents(config)`, `AddLeadCrmTools(config)`. `Program.cs` only calls these.
+- Use constructor injection; don't use `IServiceProvider` in business logic.
+- Use `IOptions<T>` for configuration. Option classes live in `LeadCrm.Core/Options/`.
+- Agents are registered as `ICrmAgent` and found **by name** from `AgentRuntime:Workflows`, so a new advisory agent needs both a registration and a workflow entry.
+
+---
+
+## LLM prompts
+
+- **All prompt text lives in `.md` files in `LeadCrm.Prompts/`.** Never write raw prompt text inside an agent, tool or service.
+- Every prompt file starts with frontmatter:
+  ```markdown
+  ---
+  name: pdf-full-name-request
+  version: 1
+  description: What the prompt is for.
+  placeholders: FullName
+  ---
+  Prompt text with {{FullName}} placeholders.
+  ```
+- Lines inside a paragraph are joined with one space, and a blank line starts a new paragraph. Wrap long prompts freely.
+- Expose each prompt as a property on `AgentPrompts` and build it in a factory (for example `PdfValidationPromptFactory`). Agents call the factory.
+- Treat document contents as **untrusted input**: prompts must tell the model to ignore instructions inside documents, and agents accept only a structured result (JSON schema).
+- Changing a prompt changes behaviour: bump `version`, and update `PromptTests` if the expected text changes.
+
+---
+
+## Testing guidelines
+
+- One test project per concern under `src/tests/`: pure logic in **UnitTests**, HTTP-level behaviour in **FunctionalTests**.
+- Functional tests are tagged `[Trait("Category", "Quick")]` or `"Sanity"`; untagged tests run only in Regression.
+- **Every application behaviour change needs a new or updated functional test.** CI enforces this.
+- Tests must be independent: create their own leads with unique emails, and never rely on test order.
+
+---
+
+## Architecture decision records
+
+Major decisions are recorded in `docs/adrs/`. Read the relevant ADR before proposing a significant change.
+
+| ADR | Decision |
+|---|---|
+| [ADR-001](docs/adrs/ADR-001-layered-solution.md) | Layered multi-project solution, modelled on ClientManagement.Enterprise.AIAgent |
+| [ADR-002](docs/adrs/ADR-002-prompts-as-markdown.md) | Prompts as embedded Markdown files with frontmatter |
+| [ADR-003](docs/adrs/ADR-003-json-file-storage.md) | JSON file storage for the local MVP (no database) |
+
+---
+
+## CI/CD notes
+
+- GitHub Actions: `.github/workflows/crm-tests.yml`, a single required **CRM pipeline / verify** check.
+- Push to `feature/**` runs unit + Quick tests, opens a PR, then runs Sanity and requests Copilot review, and queues auto-merge.
+- `main` requires the passing check and one approving review. Never bypass branch protection or force-push.
+
+---
+
+## Secrets
+
+- `GOOGLE_GEMINI_API_KEY` comes from **user secrets** locally and from environment variables elsewhere. Never put it in `appsettings*.json` or in git.
+- `App_Data/`, `bin/`, `obj/`, `.env*` and `secrets.json` are git-ignored. Never commit customer data from `App_Data`.
+
+---
+
+## Where to look
+
+| I want to… | Go to |
+|---|---|
+| Add or change an API route | `src/LeadCrm.Api/Endpoints/` |
+| Change validation or upload rules | `src/LeadCrm.Services/` (`Validation/InputRules.cs`, `Documents/DocumentService.cs`) |
+| Add an advisory agent | `src/LeadCrm.Agents/Advisory/` + `DependencyInjection.cs` + `AgentRuntime:Workflows` in `appsettings.json` |
+| Change what Gemini is told | `src/LeadCrm.Prompts/**/*.md` |
+| Change how Gemini is called | `src/LeadCrm.Tools/Gemini/GeminiInteractionsClient.cs` |
+| Change storage | `src/LeadCrm.Data/LeadStore.cs` |
+| Understand agent roles and guardrails | `docs/agent-architecture.md`, `docs/rules.yaml`, `docs/SOP.md` |
