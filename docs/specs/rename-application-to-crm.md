@@ -1,7 +1,7 @@
 ---
 id: SPEC-003
 title: Rename the application to CRM application
-status: Draft
+status: Implemented
 owner: Rajdeep Singh
 created: 2026-12-06
 ---
@@ -32,10 +32,10 @@ The current product name includes “Lead,” but the requested application name
 | Tests | `FunctionalTestCases/CrmIntegrationTests.cs` | Add or update a check for the user-facing application name if the home page is covered there. |
 
 ## Acceptance criteria
-- [ ] The browser title and main page heading identify the product as “CRM application.”
-- [ ] No user-facing product branding says “Lead CRM application.”
-- [ ] Lead-management terminology and application behavior remain unchanged.
-- [ ] Unit tests and the Quick functional suite pass.
+- [x] The browser title and main page heading identify the product as “CRM application.”
+- [x] No user-facing product branding says “Lead CRM application.”
+- [x] Lead-management terminology and application behavior remain unchanged.
+- [x] Unit tests and the Quick functional suite pass.
 
 ## Open questions
 None.

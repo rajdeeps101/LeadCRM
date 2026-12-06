@@ -1,4 +1,4 @@
-# Lead CRM
+# CRM application
 
 A small ASP.NET Core 8 lead-management app with a browser interface and JSON-file persistence. It uses PdfPig for local PDF structure validation and Google Gemini for PDF OCR and full-name comparison; other storage is file-based and requires no database server.
 

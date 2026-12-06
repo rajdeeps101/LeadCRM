@@ -40,7 +40,8 @@ public sealed class CrmIntegrationTests : IDisposable
         var html = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("<title>Lead CRM application</title>", html);
+        Assert.Contains("<title>CRM application</title>", html);
+        Assert.Contains("<h1>CRM application</h1>", html);
     }
 
     [Fact]
