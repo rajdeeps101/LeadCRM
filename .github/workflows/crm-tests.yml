@@ -42,11 +42,11 @@ jobs:
           dotnet-version: 8.0.x
 
       - name: Run unit tests
-        run: dotnet test UnitTestCases/LeadCrm.UnitTests.csproj --logger 'console;verbosity=minimal'
+        run: dotnet test src/tests/LeadCrm.UnitTests/LeadCrm.UnitTests.csproj --logger 'console;verbosity=minimal'
 
       - name: Run Quick functional suite
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.suite == 'Quick')
-        run: dotnet test FunctionalTestCases/LeadCrm.Tests.csproj -p:TestSuite=Quick --logger 'console;verbosity=minimal'
+        run: dotnet test src/tests/LeadCrm.FunctionalTests/LeadCrm.FunctionalTests.csproj -p:TestSuite=Quick --logger 'console;verbosity=minimal'
 
       - name: Require functional tests for application changes
         if: github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feature/'))
@@ -56,13 +56,13 @@ jobs:
           application_changed=false
           while IFS= read -r file; do
             case "$file" in
-              FunctionalTestCases/*|UnitTestCases/*|.github/*) ;;
-              *.cs|wwwroot/*) application_changed=true ;;
+              src/tests/*|.github/*|docs/*) ;;
+              *.cs|*.csproj|src/LeadCrm.Api/wwwroot/*|src/LeadCrm.Prompts/*) application_changed=true ;;
             esac
           done <<< "$changed_files"
           if [ "$application_changed" = true ]; then
-            if ! printf '%s\n' "$changed_files" | grep -Eq '^FunctionalTestCases/.*\.cs$'; then
-              echo "::error::Application changes require a new or updated functional test in FunctionalTestCases/."
+            if ! printf '%s\n' "$changed_files" | grep -Eq '^src/tests/LeadCrm\.FunctionalTests/.*\.cs$'; then
+              echo "::error::Application changes require a new or updated functional test in src/tests/LeadCrm.FunctionalTests/."
               exit 1
             fi
           fi
@@ -92,11 +92,11 @@ jobs:
 
       - name: Run Sanity functional suite
         if: github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feature/')) || (github.event_name == 'workflow_dispatch' && inputs.suite == 'Sanity')
-        run: dotnet test FunctionalTestCases/LeadCrm.Tests.csproj -p:TestSuite=Sanity --logger 'console;verbosity=minimal'
+        run: dotnet test src/tests/LeadCrm.FunctionalTests/LeadCrm.FunctionalTests.csproj -p:TestSuite=Sanity --logger 'console;verbosity=minimal'
 
       - name: Run Regression functional suite
         if: github.event_name == 'workflow_dispatch' && inputs.suite == 'Regression'
-        run: dotnet test FunctionalTestCases/LeadCrm.Tests.csproj -p:TestSuite=Regression --logger 'console;verbosity=minimal'
+        run: dotnet test src/tests/LeadCrm.FunctionalTests/LeadCrm.FunctionalTests.csproj -p:TestSuite=Regression --logger 'console;verbosity=minimal'
 
       - name: Request Copilot code review
         if: github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feature/'))
