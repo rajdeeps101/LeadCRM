@@ -1,4 +1,4 @@
-# Lead CRM
+# CRM app
 
 A small ASP.NET Core 8 lead-management app with a browser interface and JSON-file persistence. It uses PdfPig for local PDF structure validation and Google Gemini for PDF OCR and full-name comparison; other storage is file-based and requires no database server.
 
@@ -35,6 +35,18 @@ dotnet test UnitTestCases/LeadCrm.UnitTests.csproj
 ```
 
 These tests exercise lead-readiness and document-review findings directly, without hosting the web app, accessing storage, or calling Gemini.
+
+## Commit, push, and open a pull request
+
+Turn on the Git hooks once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+- `git commit` runs the unit tests and the `Quick` suite. A failure blocks the commit.
+- `git push` runs the unit tests and the full `Regression` suite. A failure blocks the push.
+- `./scripts/open-pr.sh` pushes the current branch, with the same test gate, and opens a pull request into `main` if it doesn't have one. It needs the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`.
 
 ## Change gate
 

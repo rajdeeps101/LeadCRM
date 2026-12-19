@@ -1,0 +1,6 @@
+#!/bin/sh
+# Blocks the commit unless the unit tests and Quick functional suite pass.
+if ! "$(git rev-parse --show-toplevel)/scripts/run-tests.sh" Quick; then
+  echo "Commit blocked: tests failed." >&2
+  exit 1
+fi
