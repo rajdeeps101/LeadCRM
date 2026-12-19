@@ -36,6 +36,18 @@ dotnet test UnitTestCases/LeadCrm.UnitTests.csproj
 
 These tests exercise lead-readiness and document-review findings directly, without hosting the web app, accessing storage, or calling Gemini.
 
+## Commit, push, and open a pull request
+
+Turn on the Git hooks once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+- `git commit` runs the unit tests and the `Quick` suite. A failure blocks the commit.
+- `git push` runs the unit tests and the full `Regression` suite. A failure blocks the push.
+- `./scripts/open-pr.sh` pushes the current branch, with the same test gate, and opens a pull request into `main` if it doesn't have one. It needs the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`.
+
 ## Change gate
 
 Before editing files for a change, run the unit tests and Quick functional suite against the current code. If either baseline fails, stop and report the failure before editing. After making the change, run both suites again. GitHub Actions repeats these checks on pushes and pull requests. Configure the repository's branch protection to require the **CRM tests** check before merging; this repository-level setting cannot be enabled from the workflow file.

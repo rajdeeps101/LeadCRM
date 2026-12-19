@@ -1,0 +1,15 @@
+#!/bin/sh
+# Blocks the push unless the unit tests and full Regression suite pass.
+# Git sends one "<local ref> <local sha> <remote ref> <remote sha>" line per ref.
+has_commits=false
+while read -r _ local_sha _ _; do
+  case "$local_sha" in
+    *[!0]*) has_commits=true ;;  # An all-zero sha means the branch is being deleted.
+  esac
+done
+[ "$has_commits" = true ] || exit 0
+
+if ! "$(git rev-parse --show-toplevel)/scripts/run-tests.sh" Regression; then
+  echo "Push blocked: tests failed." >&2
+  exit 1
+fi
