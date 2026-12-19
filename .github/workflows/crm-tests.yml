@@ -26,11 +26,5 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      - name: Restore test project
-        run: dotnet restore FunctionalTestCases/LeadCrm.Tests.csproj
-
-      - name: Run unit tests
-        run: dotnet test UnitTestCases/LeadCrm.UnitTests.csproj --no-restore
-
-      - name: Run selected test suite
-        run: dotnet test FunctionalTestCases/LeadCrm.Tests.csproj --no-restore -p:TestSuite=${{ github.event_name == 'workflow_dispatch' && inputs.suite || 'Quick' }}
+      - name: Run unit tests and selected functional suite
+        run: ./scripts/run-tests.sh ${{ github.event_name == 'workflow_dispatch' && inputs.suite || 'Quick' }}
